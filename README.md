@@ -32,9 +32,6 @@ appointment form, for showing patients how to use them.
   meantime, they see "Connecting to the internet…" and the page reloads by itself
   once the tablet is back online. If signing in keeps failing, a yellow banner asks
   patients to fetch a member of staff.
-- **NHS App button (optional):** once the NHS App is installed, an **📱 NHS App** button
-  opens the real NHS App inside the lock, so you can demonstrate it with your test
-  patient. See **The NHS App button** below.
 - **Updates itself:** every night at about 2am, or on demand from the staff menu,
   it installs any newer version published on GitHub.
 - **Privacy:** screenshots are blocked, Android autofill is switched off inside the
@@ -49,59 +46,19 @@ The menu shows the internet status, the last automatic Wi-Fi sign-in, the app ve
 and the last update check, and lets staff:
 
 - unlock the tablet (leave kiosk mode) and lock it again. The lock also **turns back on
-  by itself 5 minutes after unlocking**, with a one-minute warning, even if staff are in
-  Settings at the time.
+  by itself 5 minutes after unlocking**, with a one-minute warning, even if staff are
+  in Settings at the time.
 - open Wi-Fi settings
 - show the Wi-Fi sign-in page and sign in by hand
 - retry the automatic Wi-Fi sign-in
 - clear everything now
 - **check for updates** (and install one straight away if there is one)
-- NHS App: install it, allow its "Back" button, and sign it out and wipe its data
 - change the staff PIN
 - remove device owner (needed before uninstalling)
 
 **To turn the lock back on early:** press the Home button to get back to the kiosk, open
 the staff menu and tap **Turn kiosk lock back on**. Restarting the tablet also turns it
 back on.
-
-## The NHS App button
-
-The kiosk can open the real NHS App so you can demonstrate it, for example with your
-test patient. The NHS App runs inside the kiosk lock:
-
-- The NHS App is the only other app that can open. Links in it that would open a web
-  browser, phone or email do nothing.
-- A floating **◀ Back to Orchard Surgery** button sits over the NHS App, near the
-  bottom. The tablet's Home button also returns to the kiosk.
-- **After 5 minutes untouched**, the button counts down for the last 30 seconds, then
-  the tablet returns to the kiosk and wipes the browser, the same as elsewhere.
-- **Every time someone returns to the kiosk, the NHS App is closed, which signs it
-  out.** This protects patients: if someone signs out the test patient and signs in
-  with their own NHS login, their record isn't left open for the next person. The
-  catch is that **staff sign the test patient in again for each demonstration**, which
-  may include a security code sent to the test patient's phone or email. To keep it
-  signed in between demos, set `NHS_APP_CLOSE_ON_RETURN = false` in `Config.java`.
-- **Staff menu → NHS App: sign out and wipe its data** clears everything the NHS App has
-  stored, for example after a patient has signed in as themselves.
-
-**Setting it up (once):**
-
-1. Add a Google account so the Play Store works (step 9 of the computer method). Use a
-   practice account, not a personal one.
-2. Staff menu → **NHS App: install from the Play Store**, and install it. Press Home to
-   return to the kiosk. The **📱 NHS App** button now appears in the top bar.
-3. Staff menu → **NHS App: allow the 'Back to Orchard Surgery' button**. Switch on
-   **Allow permission**, then press Home. Without this, patients can still get back with
-   the Home button, but the kiosk can't tell whether they are still using the NHS App,
-   so it returns to the kiosk after 15 minutes regardless.
-4. Staff menu → **Turn kiosk lock back on**.
-5. Test it: tap **📱 NHS App**, sign in as the test patient, try the floating button and
-   the Home button, and leave it untouched for 5 minutes.
-
-**Check during testing:** if signing in to the NHS App on the tablet tries to open a web
-browser and nothing happens, the lock is blocking it. In that case, add the browser's
-package name (Chrome is `com.android.chrome`) to `EXTRA_LOCK_TASK_PACKAGES` in
-`Config.java`. Be aware this lets patients reach that browser from inside the NHS App.
 
 ## Setting up the tablet with a QR code (no computer needed)
 

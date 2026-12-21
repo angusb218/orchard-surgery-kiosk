@@ -10,15 +10,6 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Lets the app install its own updates from GitHub. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- The floating "Back to Orchard Surgery" button over the NHS App. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Closing the NHS App (which signs it out) when patients come back to the kiosk. -->
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
-
-    <!-- Lets the app see whether the NHS App is installed. -->
-    <queries>
-        <package android:name="com.nhs.online.nhsonline" />
-    </queries>
 
     <application
         android:label="Orchard Surgery Demo"
