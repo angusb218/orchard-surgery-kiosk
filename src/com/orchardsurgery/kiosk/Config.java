@@ -133,6 +133,20 @@ final class Config {
     /** Show a "please ask staff" banner after this long without internet. */
     static final long PROBLEM_BANNER_AFTER_MS = 45 * 1000;
 
+    // --------------------------------------------------------------- updates
+
+    /** Where new versions are published (GitHub builds them; see .github/workflows). */
+    static final String UPDATE_APK_URL =
+            "https://raw.githubusercontent.com/angusb218/orchard-surgery-kiosk/main/download/OrchardKiosk.apk";
+    static final String UPDATE_VERSION_URL =
+            "https://raw.githubusercontent.com/angusb218/orchard-surgery-kiosk/main/download/version.json";
+
+    /**
+     * Check for an update every night between this hour and 4 hours later
+     * (24-hour clock), once a night, and only while nobody is using the tablet.
+     */
+    static final int NIGHTLY_UPDATE_HOUR = 2;
+
     // ----------------------------------------------------------------- staff
 
     /** PIN for the staff menu until staff change it (the staff menu can change it). */

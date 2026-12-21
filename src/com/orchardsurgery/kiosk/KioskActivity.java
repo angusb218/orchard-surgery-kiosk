@@ -104,6 +104,7 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
 
     // Connectivity
     private PortalWatcher watcher;
+    private Updater updater;
     private PortalWatcher.State netState = PortalWatcher.State.UNKNOWN;
     private long problemSince = 0;
     private String failedUrl = null;
@@ -137,6 +138,10 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
         buildUi();
         watcher = new PortalWatcher(this, this);
         watcher.start();
+        updater = new Updater(this);
+        Updater.resultListener = new Updater.Callback() {
+            @Override public void onUpdateStatus(String message, boolean done) { showMessage(message); }
+        };
         resetTo(Config.WEBSITE_URL);
         ui.post(idleTick);
     }
@@ -157,6 +162,7 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
 
     @Override
     protected void onDestroy() {
+        Updater.resultListener = null;
         ui.removeCallbacksAndMessages(null);
         watcher.stop();
         stopPortalSignIn(false);
@@ -660,9 +666,41 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                 }
             }
             updateProblemBanner();
+            maybeNightlyUpdate();
             ui.postDelayed(this, 1000);
         }
     };
+
+    // ------------------------------------------------------------------ updates
+
+    /** Once a night, from NIGHTLY_UPDATE_HOUR, while nobody is using the tablet. */
+    private void maybeNightlyUpdate() {
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        int hour = now.get(java.util.Calendar.HOUR_OF_DAY);
+        if (hour < Config.NIGHTLY_UPDATE_HOUR || hour >= Config.NIGHTLY_UPDATE_HOUR + 4) return;
+        int day = now.get(java.util.Calendar.YEAR) * 1000 + now.get(java.util.Calendar.DAY_OF_YEAR);
+        if (prefs.getInt("last_nightly_update_day", -1) == day) return;
+        if (dirty || netState != PortalWatcher.State.ONLINE || updater.isBusy()) return;
+        prefs.edit().putInt("last_nightly_update_day", day).apply();
+        updater.checkAndInstall(new Updater.Callback() {
+            @Override public void onUpdateStatus(String message, boolean done) {
+                if (done) {
+                    prefs.edit().putString("last_update_result",
+                            "Nightly check " + android.text.format.DateFormat.format("dd MMM HH:mm",
+                                    System.currentTimeMillis()) + ": " + message).apply();
+                }
+            }
+        });
+    }
+
+    private void checkForUpdatesNow() {
+        updater.checkAndInstall(new Updater.Callback() {
+            @Override public void onUpdateStatus(String message, boolean done) {
+                showMessage(message);
+                if (done) prefs.edit().putString("last_update_result", message).apply();
+            }
+        });
+    }
 
     // ------------------------------------------------------------------ connectivity
 
@@ -962,7 +1000,9 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                 + (lastPortalSuccessAt == 0 ? "none since app started"
                         : android.text.format.DateFormat.format("dd MMM HH:mm", lastPortalSuccessAt)) + "\n"
                 + "Last sign-in page action: " + lastPortalReport + "\n"
-                + "Screen lock: " + lock + (isDeviceOwner() ? " (device owner)" : " (not device owner)");
+                + "Screen lock: " + lock + (isDeviceOwner() ? " (device owner)" : " (not device owner)") + "\n"
+                + "App version: " + Updater.installedVersionName(this) + ". Last update check: "
+                + prefs.getString("last_update_result", "none yet");
     }
 
     private void showStaffMenu() {
@@ -972,6 +1012,7 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                 "Show Wi-Fi sign-in page",
                 "Retry automatic Wi-Fi sign-in now",
                 "Clear everything now",
+                "Check for updates",
                 "Change staff PIN",
                 "Remove device owner (before uninstalling)",
         };
@@ -1012,8 +1053,9 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                                 showMessage("Checking the Wi-Fi…");
                                 break;
                             case 4: resetTo(Config.WEBSITE_URL); break;
-                            case 5: changePin(); break;
-                            case 6: confirmRemoveOwner(); break;
+                            case 5: checkForUpdatesNow(); break;
+                            case 6: changePin(); break;
+                            case 7: confirmRemoveOwner(); break;
                         }
                     }
                 })

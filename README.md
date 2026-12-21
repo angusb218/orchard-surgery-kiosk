@@ -32,6 +32,8 @@ appointment form, for showing patients how to use them.
   meantime, they see "Connecting to the internet…" and the page reloads by itself
   once the tablet is back online. If signing in keeps failing, a yellow banner asks
   patients to fetch a member of staff.
+- **Updates itself:** every night at about 2am, or on demand from the staff menu,
+  it installs any newer version published on GitHub.
 - **Privacy:** screenshots are blocked, Android autofill is switched off inside the
   app, and nothing is saved between sessions.
 
@@ -40,13 +42,15 @@ appointment form, for showing patients how to use them.
 Hold down the small **"Orchard Surgery"** label at the top right for **5 seconds**,
 then enter the PIN. **The default PIN is `2468`. Change it straight away from the menu.**
 
-The menu shows the internet status and the last automatic Wi-Fi sign-in, and lets staff:
+The menu shows the internet status, the last automatic Wi-Fi sign-in, the app version
+and the last update check, and lets staff:
 
 - unlock the tablet (leave kiosk mode) and lock it again
 - open Wi-Fi settings
 - show the Wi-Fi sign-in page and sign in by hand
 - retry the automatic Wi-Fi sign-in
 - clear everything now
+- **check for updates** (and install one straight away if there is one)
 - change the staff PIN
 - remove device owner (needed before uninstalling)
 
@@ -93,11 +97,8 @@ Steps:
    and 9 of the computer method below. Use staff menu → **Unlock tablet** to reach
    Settings, then turn the lock back on.
 
-**Updates** without a computer: rebuild (which copies the new APK into `download/`),
-commit and push. Then on the tablet, unlock it from the staff menu, open the download
-link above in the browser and install it. The tablet may ask to
-allow installing from the browser the first time. The update must be signed with the
-same key (`signing/orchard-kiosk.keystore`); the QR code stays valid for every update.
+The QR code always installs the newest published version, and stays valid for every
+update. See **Updating the app** below.
 
 If the 6 taps don't open a scanner, or the setup reports an error, use the computer
 method below instead.
@@ -173,17 +174,52 @@ windows* on older versions) and open the app again. This is weaker than the full
 and Samsung's own Wi-Fi sign-in page can still pop up over it, but it's fine for trying
 the app out.
 
-### Updating the app
+## Updating the app
 
-Rebuild, push the new `download/OrchardKiosk.apk` to GitHub so new tablets get it, then run:
+Updates are automatic from start to finish:
+
+1. **Change the code on GitHub**, for example by editing `src/com/orchardsurgery/kiosk/Config.java`
+   with the ✏️ button on the GitHub website and committing to `main`.
+2. **GitHub builds it** (the *Actions* tab, "Build and publish app", takes about two
+   minutes). It signs the app with your key, checks the signature matches the one the
+   tablets were set up with, and publishes it to `download/` with a new version number.
+3. **The tablet installs it**, either:
+   - **every night at about 2am**, by itself, if it's switched on, connected to the
+     internet and nobody is using it (the tablet stays on while charging, so leave it
+     on charge overnight), or
+   - **straight away**: staff menu → **Check for updates**.
+
+   Installing takes a few seconds. The app closes, updates and reopens by itself.
+   Android only accepts an update signed with the same key as the installed app, so
+   nobody else can push a fake version.
+
+If the tablet is off at 2am, it checks the following night. The staff menu shows the
+result of the last check.
+
+**Computer fallback:** with the tablet connected by USB, run:
 ```bash
-adb install -r OrchardKiosk.apk
+adb install -r download/OrchardKiosk.apk
 ```
-The update must be signed with the same key, `signing/orchard-kiosk.keystore`.
-**Keep that file safe.** Without it, an update means removing device owner,
-uninstalling and setting the tablet up again.
 
-### Removing the app
+### Automatic builds: one-time setup
+
+GitHub needs a copy of the signing key to sign the builds. It's kept as an encrypted
+"secret" that nobody can read back, not even you, and is never in the public files.
+
+1. On GitHub, open the repository's **Settings → Secrets and variables → Actions →
+   New repository secret**.
+2. Name: `KIOSK_KEYSTORE_BASE64`. Secret: paste the entire contents of
+   `orchard-kiosk.keystore.base64.txt` (the signing key written out as text).
+3. Click **Add secret**, then open the **Actions** tab → **Build and publish app** →
+   **Run workflow** to check it works.
+
+Until the secret is added, the build is skipped with a warning. Nothing breaks.
+
+**Keep your own copy of `orchard-kiosk.keystore` somewhere safe too.** GitHub won't give
+the secret back. Without the key, no update can be installed over the existing app, and
+each tablet would need a factory reset and a new QR code.
+
+## Removing the app
 
 Use **Staff menu → Remove device owner**, then uninstall the app as normal.
 
@@ -221,8 +257,11 @@ Then build:
 ```bash
 ./build.sh
 ```
-This produces `OrchardKiosk.apk` and copies it to `download/` for publishing. The first
-build downloads the Android API 34 class library from Maven Central.
+This produces `OrchardKiosk.apk` and copies it, with `version.json`, to `download/`. The
+version number is the number of commits in the repository, so every new build is
+newer than the last. The first build downloads the Android API 34 class library from
+Maven Central. You only need this for building on your own computer; GitHub normally
+does it for you (see **Updating the app**).
 
 **The signing key is not in this repository, on purpose.** Put your saved copy at
 `signing/orchard-kiosk.keystore` before building. If it's missing, the build makes a new

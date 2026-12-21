@@ -1,0 +1,104 @@
+# Builds, signs and publishes the app whenever its code changes on main.
+# The published copy in download/ is what tablets install (QR setup and updates).
+name: Build and publish app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "res/**"
+      - "AndroidManifest.xml"
+      - "build.sh"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-and-publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the signing key secret is set up
+        id: key
+        env:
+          KIOSK_KEYSTORE_BASE64: ${{ secrets.KIOSK_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KIOSK_KEYSTORE_BASE64" ]; then
+            echo "::warning::Not built: add the KIOSK_KEYSTORE_BASE64 secret (see README, 'Automatic builds'), then run this workflow again."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          fetch-depth: 0 # full history: the version number counts the commits
+
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android build tools
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq aapt android-framework-res dalvik-exchange apksigner zipalign
+
+      - name: Cache the Android class library
+        if: steps.key.outputs.ok == 'true'
+        uses: actions/cache@v4
+        with:
+          path: tools
+          key: android-all-14-robolectric-10818077
+
+      - name: Restore the signing key
+        if: steps.key.outputs.ok == 'true'
+        env:
+          KIOSK_KEYSTORE_BASE64: ${{ secrets.KIOSK_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p signing
+          printf '%s' "$KIOSK_KEYSTORE_BASE64" | base64 -d > signing/orchard-kiosk.keystore
+
+      - name: Build
+        if: steps.key.outputs.ok == 'true'
+        env:
+          REQUIRE_KEYSTORE: "1"
+        run: ./build.sh
+
+      - name: Check the signature matches the setup QR code
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          expected=$(python3 -c "import json;print(json.load(open('download/setup-qr.json'))['android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM'])")
+          hex=$(apksigner verify --print-certs download/OrchardKiosk.apk | grep 'SHA-256 digest' | head -1 | awk -F': ' '{print $2}')
+          actual=$(python3 -c "import base64,sys;print(base64.urlsafe_b64encode(bytes.fromhex('$hex')).decode().rstrip('='))")
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::The app was signed with a different key from the one the tablets use. Check the KIOSK_KEYSTORE_BASE64 secret."
+            exit 1
+          fi
+
+      - name: Publish to download/
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          rm -rf signing
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add download/OrchardKiosk.apk download/version.json
+          if git diff --cached --quiet; then echo "Nothing new to publish."; exit 0; fi
+          git commit -m "Publish app version $(python3 -c "import json;print(json.load(open('download/version.json'))['versionName'])")"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          name: OrchardKiosk
+          path: OrchardKiosk.apk
