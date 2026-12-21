@@ -46,8 +46,9 @@ The menu shows the internet status, the last automatic Wi-Fi sign-in, the app ve
 and the last update check, and lets staff:
 
 - unlock the tablet (leave kiosk mode) and lock it again. The lock also **turns back on
-  by itself 5 minutes after unlocking**, with a one-minute warning, even if staff are
-  in Settings at the time.
+  by itself 5 minutes after unlocking**. One minute before it does, a prompt appears
+  (even if staff are in Settings — the tablet brings it to the front) offering
+  **Extend 5 more minutes** or **Lock now**. If nobody answers, it locks.
 - open Wi-Fi settings
 - show the Wi-Fi sign-in page and sign in by hand
 - retry the automatic Wi-Fi sign-in

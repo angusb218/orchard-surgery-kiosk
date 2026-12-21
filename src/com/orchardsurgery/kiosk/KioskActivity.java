@@ -83,6 +83,8 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
     private static long suspendedAt = 0;
     private boolean relockWarned = false;
     private boolean resumed = false;
+    private boolean pendingRelockDialog = false;
+    private AlertDialog relockDialog;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private DevicePolicyManager dpm;
@@ -156,6 +158,10 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
         enterKiosk();
         hideSystemBars();
         watcher.checkNow();
+        if (pendingRelockDialog) {
+            pendingRelockDialog = false;
+            showRelockDialog();
+        }
     }
 
     @Override
@@ -911,13 +917,13 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
         long left = Config.AUTO_RELOCK_MS - (SystemClock.elapsedRealtime() - suspendedAt);
         if (left <= 60_000 && left > 0 && !relockWarned) {
             relockWarned = true;
-            android.widget.Toast.makeText(getApplicationContext(),
-                    "The kiosk lock turns back on in 1 minute.",
-                    android.widget.Toast.LENGTH_LONG).show();
+            showRelockWarning();
         }
         if (left > 0) return;
         kioskSuspended = false;
         relockWarned = false;
+        pendingRelockDialog = false;
+        dismissRelockDialog();
         if (resumed) {
             resumeKiosk();
         } else {
@@ -926,6 +932,55 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                     Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
         }
         showMessage("The kiosk lock has turned back on.");
+    }
+
+    /** One minute before the lock returns, offer staff more time. */
+    private void showRelockWarning() {
+        if (relockDialog != null && relockDialog.isShowing()) return;
+        if (resumed) {
+            showRelockDialog();
+        } else {
+            // Staff are in Settings or another app: bring the kiosk forward, then prompt.
+            pendingRelockDialog = true;
+            startActivity(new Intent(this, KioskActivity.class).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        }
+    }
+
+    private void showRelockDialog() {
+        if (!kioskSuspended || isDestroyed()) return;
+        if (relockDialog != null && relockDialog.isShowing()) return;
+        int mins = (int) (Config.AUTO_RELOCK_MS / 60000);
+        relockDialog = new AlertDialog.Builder(this)
+                .setTitle("Kiosk lock")
+                .setMessage("The kiosk lock turns back on in about a minute.")
+                .setCancelable(false)
+                .setPositiveButton("Extend " + mins + " more minutes",
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) { extendRelock(); }
+                        })
+                .setNegativeButton("Lock now", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        suspendedAt = SystemClock.elapsedRealtime() - Config.AUTO_RELOCK_MS;
+                        autoRelockTick();   // locks straight away
+                    }
+                })
+                .show();
+    }
+
+    private void dismissRelockDialog() {
+        if (relockDialog != null) {
+            try { relockDialog.dismiss(); } catch (RuntimeException ignored) {}
+            relockDialog = null;
+        }
+    }
+
+    /** Gives staff another full AUTO_RELOCK_MS before the lock returns. */
+    private void extendRelock() {
+        suspendedAt = SystemClock.elapsedRealtime();
+        relockWarned = false;
+        dismissRelockDialog();
+        showMessage("Unlocked for another " + (Config.AUTO_RELOCK_MS / 60000) + " minutes.");
     }
 
     private void suspendKiosk() {
@@ -941,6 +996,9 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
 
     private void resumeKiosk() {
         kioskSuspended = false;
+        relockWarned = false;
+        pendingRelockDialog = false;
+        dismissRelockDialog();
         enterKiosk();
         hideSystemBars();
     }
