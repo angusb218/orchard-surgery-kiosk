@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is needed to detect the Wi-Fi sign-in page and to load it
+     (Wi-Fi sign-in pages are often served over http). The surgery website
+     and the appointment form themselves are https. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

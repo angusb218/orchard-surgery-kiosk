@@ -1,1 +1,243 @@
-# orchard-surgery-kiosk
+# Orchard Surgery demo tablet (kiosk app)
+
+An Android app that locks a tablet to the Orchard Surgery website and the online
+appointment form, for showing patients how to use them.
+
+## What it does
+
+- **Two big buttons at the top: "Our Website" and "Book an Appointment".** Each press
+  throws the browser away and starts a fresh one. Cookies, cache, site storage, saved
+  form data, history and sign-ins are all wiped. There is also a **Back** button.
+- **Only the two sites can be opened.** Any other link, including NHS 111, Facebook,
+  phone or email links, downloads and file uploads, is refused with a short message.
+- **NHS login and SystmOnline/Airmid sign-in can't be used.** On the live form (checked
+  in December 2026) these are the **"Continue to NHS login"** and **"Continue with
+  SystmOnline"** buttons. This is done in three ways:
+  1. On the page, those buttons, and anything else that mentions NHS login or Airmid,
+     are greyed out, marked "(not available on this tablet)", and ignore taps. Patients
+     see: *"Signing in (NHS login, SystmOnline or Airmid) isn't available on this demo
+     tablet. Please carry on with the form without logging in."*
+  2. If a tap gets through anyway, the app refuses to open NHS login, Airmid, or the
+     form's own SystmOnline sign-in page (`systmonline.tpp-uk.com/2/Login`).
+  3. Background requests to those services are also refused.
+- **Real submissions are allowed.** Patients can send a genuine request through the
+  form, so reception should know that requests may come from the demo tablet.
+- **Inactivity reset after 5 minutes.** After 4½ minutes untouched, an "Are you still
+  there?" message appears. If nobody responds, the screen is wiped and returns to the
+  website. Typing on the keyboard counts as activity.
+- **Automatic Wi-Fi sign-in.** Every 30 seconds the app checks in the background that
+  the internet really works. When the NHS Wi-Fi signs the tablet out, the app opens
+  the Wi-Fi sign-in page in a hidden browser, ticks the tick box, presses **Sign in**
+  and checks again. Patients normally see nothing. If a page fails to load in the
+  meantime, they see "Connecting to the internet…" and the page reloads by itself
+  once the tablet is back online. If signing in keeps failing, a yellow banner asks
+  patients to fetch a member of staff.
+- **Privacy:** screenshots are blocked, Android autofill is switched off inside the
+  app, and nothing is saved between sessions.
+
+## Staff menu
+
+Hold down the small **"Orchard Surgery"** label at the top right for **5 seconds**,
+then enter the PIN. **The default PIN is `2468`. Change it straight away from the menu.**
+
+The menu shows the internet status and the last automatic Wi-Fi sign-in, and lets staff:
+
+- unlock the tablet (leave kiosk mode) and lock it again
+- open Wi-Fi settings
+- show the Wi-Fi sign-in page and sign in by hand
+- retry the automatic Wi-Fi sign-in
+- clear everything now
+- change the staff PIN
+- remove device owner (needed before uninstalling)
+
+Restarting the tablet always turns the kiosk lock back on.
+
+## Setting up the tablet with a QR code (no computer needed)
+
+This is the easiest way to set up the full kiosk lock. A freshly reset tablet scans a QR
+code, downloads the app and locks itself to it.
+
+**Ready to use:**
+
+- **Setup QR code:** [`download/setup-qr.png`](download/setup-qr.png). Show it on any
+  screen or print it.
+- **The app it downloads:**
+  `https://raw.githubusercontent.com/angusb218/orchard-surgery-kiosk/main/download/OrchardKiosk.apk`
+
+![Setup QR code](download/setup-qr.png)
+
+**You also need a Wi-Fi network without a sign-in page** for the few minutes of setup,
+such as a phone's hotspot. The NHS Wi-Fi sign-in page would stop the download. To have
+the tablet join a hotspot by itself, make a private copy of the QR code that includes
+its name and password, and don't upload that copy:
+```bash
+python3 make-setup-qr.py https://raw.githubusercontent.com/angusb218/orchard-surgery-kiosk/main/download/OrchardKiosk.apk "Hotspot name" "password"
+```
+
+Steps:
+
+1. **Before resetting, remove any Google account** from the tablet (*Settings → Accounts
+   and backup → Manage accounts*). Otherwise, after the reset, the tablet will demand
+   that account's password ("Factory Reset Protection").
+2. **Factory reset:** *Settings → General management → Reset → Factory data reset*.
+3. On the first **Welcome** screen, **tap the same spot 6 times quickly**. A QR code
+   scanner opens. (If the tablet asks to connect to Wi-Fi first, connect to the hotspot.)
+4. **Scan `setup-qr.png`.** Follow the screens. The tablet says it belongs to your
+   organisation, downloads the app and finishes setting up.
+5. The tablet opens straight into the kiosk app. Use the staff menu to change the PIN
+   from the default `2468`.
+6. **Connect to the NHS Wi-Fi:** staff menu → **Open Wi-Fi settings**, choose the NHS
+   network, sign in on its page once, then staff menu → **Turn kiosk lock back on**. From
+   now on the app signs itself back in.
+7. Do the **Samsung tidy-up**, **browser engine updates** and **Wi-Fi tips** from steps 4
+   and 9 of the computer method below. Use staff menu → **Unlock tablet** to reach
+   Settings, then turn the lock back on.
+
+**Updates** without a computer: rebuild (which copies the new APK into `download/`),
+commit and push. Then on the tablet, unlock it from the staff menu, open the download
+link above in the browser and install it. The tablet may ask to
+allow installing from the browser the first time. The update must be signed with the
+same key (`signing/orchard-kiosk.keystore`); the QR code stays valid for every update.
+
+If the 6 taps don't open a scanner, or the setup reports an error, use the computer
+method below instead.
+
+## Setting up the tablet with a computer (Samsung Galaxy Tab A7 Lite, about 30 minutes)
+
+You need a computer with the Android `adb` tool
+([Platform Tools](https://developer.android.com/tools/releases/platform-tools)) and a
+USB-C data cable. On Windows, also install Samsung's
+[Android USB Driver](https://developer.samsung.com/android-usb-driver) so the computer
+can see the tablet. The app works on any Android version the A7 Lite runs (11 or newer).
+Menu names below are from Samsung's One UI and can differ slightly between versions.
+
+1. **Before resetting, remove any Google account** from the tablet (*Settings → Accounts
+   and backup → Manage accounts*). If you don't, after the reset the tablet will demand
+   that account's password ("Factory Reset Protection").
+2. **Factory reset:** *Settings → General management → Reset → Factory data reset*.
+3. **First-time setup:** connect to the NHS Wi-Fi (sign in on its page when asked). Tap
+   **Skip** for the Google account and **Skip** for the Samsung account. Don't add any
+   account, because Android refuses step 6 if one is on the tablet.
+4. **Samsung tidy-up** (all optional, but recommended):
+   - **Keyboard privacy:** *Settings → General management → Samsung Keyboard settings*.
+     Turn off **Predictive text**, then use *Reset to default settings → Erase
+     personalised predictions*. This stops the keyboard learning and suggesting names or
+     medical words that patients have typed.
+   - **Wi-Fi:** *Settings → Connections → Wi-Fi*, tap the cog next to the NHS network
+     and make sure **Auto reconnect** is on. If the tablet has a SIM slot (LTE model),
+     go to *⋮ → Intelligent Wi-Fi* and turn off **Switch to mobile data**.
+   - **Battery:** the app keeps the screen on, so keep the tablet on a charger or stand.
+     If *Settings → Battery → More battery settings* has **Protect battery** (limits
+     charging to 85%), turn it on; it extends battery life on an always-plugged tablet.
+   - **Updates:** run *Settings → Software update* now, while it's easy.
+5. **Turn on USB debugging:** go to *Settings → About tablet → Software information* and
+   tap **Build number** 7 times. Then go to *Settings → Developer options* and turn on
+   **USB debugging**. Connect the cable and tap **Allow** on the tablet when asked.
+6. On the computer, run:
+   ```bash
+   adb install OrchardKiosk.apk
+   ```
+   ```bash
+   adb shell dpm set-device-owner com.orchardsurgery.kiosk/.KioskAdminReceiver
+   ```
+   The second command should say `Success: Device owner set`. If it says there are
+   already accounts on the device, check *Settings → Accounts and backup → Manage
+   accounts*, remove what is there, and try again.
+7. Open **Orchard Surgery Demo** from the apps screen. From now on it is the tablet's
+   home screen, starts when the tablet switches on, and can't be left without the staff
+   PIN. The home and recent-apps buttons, the notification shade and the power menu are
+   disabled, and the screen stays on while the tablet is charging.
+8. Change the staff PIN from the staff menu (the default is `2468`).
+9. **Keep the built-in browser engine updated (recommended).** The pages are shown by
+   Android's built-in browser engine ("Android System WebView"), which updates through
+   the Play Store, and the Play Store needs a Google account. Now that the app is set up,
+   you can safely add one:
+   - Staff menu → **Unlock tablet**.
+   - Open *Settings → Accounts and backup → Manage accounts → Add account → Google*, and
+     sign in with a practice account (not a personal one; check your IT policy).
+   - Open Play Store → profile picture → *Settings → Network preferences → Auto-update
+     apps → Over Wi-Fi only*.
+   - Staff menu → **Turn kiosk lock back on** (or restart the tablet).
+10. (Optional) Turn off USB debugging in *Developer options*. You'll need it again to
+   install app updates.
+
+**Screen orientation:** the top bar fits upright or sideways. Held upright, the Back
+button shrinks to an arrow and the button text gets smaller. To fix the screen one way,
+set the rotation in the quick settings before step 7.
+
+**Quick trial without a factory reset:** install the app (step 6, first command only)
+and open it. The tablet should offer to pin the app; leaving it then needs the tablet's
+own PIN. If it doesn't offer, turn on *Settings → Security and privacy → More security
+settings → Pin app* (called *Biometrics and security → Other security settings → Pin
+windows* on older versions) and open the app again. This is weaker than the full lock,
+and Samsung's own Wi-Fi sign-in page can still pop up over it, but it's fine for trying
+the app out.
+
+### Updating the app
+
+Rebuild, push the new `download/OrchardKiosk.apk` to GitHub so new tablets get it, then run:
+```bash
+adb install -r OrchardKiosk.apk
+```
+The update must be signed with the same key, `signing/orchard-kiosk.keystore`.
+**Keep that file safe.** Without it, an update means removing device owner,
+uninstalling and setting the tablet up again.
+
+### Removing the app
+
+Use **Staff menu → Remove device owner**, then uninstall the app as normal.
+
+## Checking it on the real sites (do this before patients use it)
+
+The blocking was written without access to the live pages, so check it on the tablet:
+
+1. Tap **Book an Appointment** and go through the form. Confirm that the NHS login and
+   Airmid options are greyed out and that tapping them shows the message.
+2. Go through the website. If a genuine page of the surgery site shows "This tablet
+   can only show the Orchard Surgery website…", add its address to `ALLOWED_HOSTS` in
+   `Config.java` and rebuild.
+3. **Wi-Fi test:** in Wi-Fi settings, forget the NHS Wi-Fi network and reconnect, which
+   brings the sign-in page back. Open the app and check that it signs itself back in
+   within about a minute. The staff menu shows what it pressed. If it pressed the wrong
+   thing or nothing, change `PORTAL_BUTTON_PATTERNS` in `Config.java`.
+
+If something needs fine-tuning, set `ALLOW_REMOTE_DEBUGGING = true` in `Config.java`.
+Then open `chrome://inspect` in Chrome on a computer connected by USB to see the
+tablet's pages. Set it back to `false` afterwards.
+
+## Changing settings
+
+Everything adjustable is in `src/com/orchardsurgery/kiosk/Config.java`, with comments:
+the addresses, allowed sites, blocked words, the 5-minute timeout, Wi-Fi check timing,
+sign-in button words, the default PIN and the patient messages.
+
+## Building
+
+On Ubuntu 24.04, install the tools:
+```bash
+sudo apt install openjdk-17-jdk aapt android-framework-res dalvik-exchange apksigner zipalign
+```
+Then build:
+```bash
+./build.sh
+```
+This produces `OrchardKiosk.apk` and copies it to `download/` for publishing. The first
+build downloads the Android API 34 class library from Maven Central.
+
+**The signing key is not in this repository, on purpose.** Put your saved copy at
+`signing/orchard-kiosk.keystore` before building. If it's missing, the build makes a new
+key, and an app built with a new key can't update tablets already set up, and won't
+match the QR code. To start again with a new key, run `make-setup-qr.py` again and
+reset the tablets.
+
+## Limits worth knowing
+
+- If TPP renames or restyles the login buttons, the on-screen greying may stop matching
+  (the settings are `BLOCKED_BUTTON_SELECTOR` and `BLOCKED_BUTTON_PATTERN`). The address blocking still stops NHS login and Airmid from opening.
+- If the NHS Wi-Fi sign-in page changes a lot (for example, it starts asking for an
+  email address), automatic sign-in may stop working. The yellow banner will then ask
+  for staff, who can sign in from the staff menu.
+- The "NHS 111 online" and "NHS website" links on the form are refused like any other site.
+- Outside the hours when the surgery accepts requests, the form itself says the service
+  is unavailable. That message comes from the surgery's settings, not from this app.
+- Anything a patient sends through the form is a real request to the practice.

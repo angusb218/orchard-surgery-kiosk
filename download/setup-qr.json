@@ -1,0 +1,6 @@
+{
+ "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME": "com.orchardsurgery.kiosk/com.orchardsurgery.kiosk.KioskAdminReceiver",
+ "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION": "https://raw.githubusercontent.com/angusb218/orchard-surgery-kiosk/main/download/OrchardKiosk.apk",
+ "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM": "tUBgtp0KZI_eA4w-jkHozMMFELNpklKCrw1MffrTYwc",
+ "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED": true
+}
