@@ -24,10 +24,14 @@ final class KioskPolicies {
         DevicePolicyManager dpm = (DevicePolicyManager) c.getSystemService(Context.DEVICE_POLICY_SERVICE);
         ComponentName admin = new ComponentName(c, KioskAdminReceiver.class);
         try {
-            dpm.setLockTaskPackages(admin, new String[]{c.getPackageName()});
+            dpm.setLockTaskPackages(admin, lockTaskPackages(c));
             if (Build.VERSION.SDK_INT >= 28) {
-                // No home, recent apps, notifications or power menu; keep the battery/Wi-Fi icons.
-                dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO);
+                // No recent apps, notifications or power menu; keep the battery/Wi-Fi icons.
+                // With the NHS App button, the Home button is kept: it leads back to the
+                // kiosk, because the kiosk is the home screen.
+                int features = DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO;
+                if (Config.SHOW_NHS_APP_BUTTON) features |= DevicePolicyManager.LOCK_TASK_FEATURE_HOME;
+                dpm.setLockTaskFeatures(admin, features);
             }
             IntentFilter home = new IntentFilter(Intent.ACTION_MAIN);
             home.addCategory(Intent.CATEGORY_HOME);
@@ -41,6 +45,15 @@ final class KioskPolicies {
         } catch (RuntimeException e) {
             Log.w("OrchardKiosk", "could not apply kiosk settings", e);
         }
+    }
+
+    /** Apps allowed to run while the tablet is locked. */
+    static String[] lockTaskPackages(Context c) {
+        java.util.List<String> list = new java.util.ArrayList<String>();
+        list.add(c.getPackageName());
+        if (Config.SHOW_NHS_APP_BUTTON) list.add(Config.NHS_APP_PACKAGE);
+        java.util.Collections.addAll(list, Config.EXTRA_LOCK_TASK_PACKAGES);
+        return list.toArray(new String[0]);
     }
 
     /** Opens the kiosk screen (used straight after QR-code setup). */

@@ -133,6 +133,44 @@ final class Config {
     /** Show a "please ask staff" banner after this long without internet. */
     static final long PROBLEM_BANNER_AFTER_MS = 45 * 1000;
 
+    // --------------------------------------------------------------- NHS App
+
+    /**
+     * Show an "NHS App" button that opens the real NHS App inside the kiosk lock.
+     * The button only appears once the NHS App is installed on the tablet.
+     */
+    static final boolean SHOW_NHS_APP_BUTTON = true;
+
+    /** The NHS App's Android package name (from its Play Store address). */
+    static final String NHS_APP_PACKAGE = "com.nhs.online.nhsonline";
+
+    /**
+     * Close the NHS App every time someone goes back to the kiosk, which signs it out.
+     * This stops anyone who signs in with their own NHS login from leaving their
+     * record open for the next person. The catch is that staff sign the test patient
+     * in again for each demonstration. Set to false to keep it open between demos.
+     */
+    static final boolean NHS_APP_CLOSE_ON_RETURN = true;
+
+    /**
+     * Also wipe all the NHS App's stored data on the way back (the strongest privacy
+     * option; staff then sign in from scratch every time).
+     */
+    static final boolean NHS_APP_WIPE_DATA_ON_RETURN = false;
+
+    /**
+     * If the "Back to Orchard Surgery" button permission hasn't been given, the kiosk
+     * can't see touches in the NHS App, so it returns after this long instead.
+     */
+    static final long NHS_APP_MAX_MS_WITHOUT_OVERLAY = 15 * 60 * 1000;
+
+    /**
+     * Other apps allowed to open from inside the NHS App while locked. Leave empty
+     * unless testing shows the NHS App needs one (for example a browser for signing
+     * in). Anything listed here can be used freely by patients.
+     */
+    static final String[] EXTRA_LOCK_TASK_PACKAGES = {};
+
     // --------------------------------------------------------------- updates
 
     /** Where new versions are published (GitHub builds them; see .github/workflows). */
@@ -148,6 +186,9 @@ final class Config {
     static final int NIGHTLY_UPDATE_HOUR = 2;
 
     // ----------------------------------------------------------------- staff
+
+    /** After staff unlock the tablet, the kiosk lock comes back on by itself after this long. */
+    static final long AUTO_RELOCK_MS = 5 * 60 * 1000;
 
     /** PIN for the staff menu until staff change it (the staff menu can change it). */
     static final String DEFAULT_STAFF_PIN = "2468";

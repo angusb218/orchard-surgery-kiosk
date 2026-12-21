@@ -68,6 +68,7 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
     private static final String TAG = "OrchardKiosk";
 
     private static final int NHS_BLUE = 0xFF005EB8;
+    private static final int NHS_DARK_BLUE = 0xFF003087;
     private static final int NHS_GREEN = 0xFF007F3B;
     private static final int NHS_DARK_GREY = 0xFF425563;
     private static final int NHS_PALE_GREY = 0xFFE8EDEE;
@@ -80,6 +81,14 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
 
     /** Kept in memory only, so a restart always puts the kiosk lock back on. */
     private static boolean kioskSuspended = false;
+    private static long suspendedAt = 0;
+    private boolean relockWarned = false;
+    private boolean resumed = false;
+
+    // NHS App
+    private NhsAppOverlay nhsOverlay;
+    private boolean nhsAppOpen = false;
+    private long nhsLaunchedAt = 0;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private DevicePolicyManager dpm;
@@ -139,6 +148,7 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
         watcher = new PortalWatcher(this, this);
         watcher.start();
         updater = new Updater(this);
+        nhsOverlay = new NhsAppOverlay(this);
         Updater.resultListener = new Updater.Callback() {
             @Override public void onUpdateStatus(String message, boolean done) { showMessage(message); }
         };
@@ -149,9 +159,18 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (nhsAppOpen) returnFromNhsApp(false);   // came back with the Home button
         enterKiosk();
         hideSystemBars();
+        refreshNhsButton();
         watcher.checkNow();
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
     }
 
     @Override
@@ -163,6 +182,7 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
     @Override
     protected void onDestroy() {
         Updater.resultListener = null;
+        nhsOverlay.hide();
         ui.removeCallbacksAndMessages(null);
         watcher.stop();
         stopPortalSignIn(false);
@@ -194,7 +214,7 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
 
     // ------------------------------------------------------------------ screen
 
-    private Button backButton, siteButton, apptButton;
+    private Button backButton, siteButton, apptButton, nhsButton;
     private TextView staffLabel;
 
     @Override
@@ -209,14 +229,16 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
      * button becomes just an arrow; held sideways or on a bigger tablet they are full size.
      */
     private void sizeTopBar(int widthDp) {
-        boolean compact = widthDp < 760;
+        boolean withNhs = nhsButton != null && nhsButton.getVisibility() == View.VISIBLE;
+        boolean compact = widthDp < (withNhs ? 900 : 760);
         int h = dp(compact ? 76 : 84);
-        float sp = compact ? 19 : 24;
+        float sp = compact ? (withNhs ? 17 : 19) : (withNhs ? 22 : 24);
         backButton.setText(compact ? "◀" : "◀  Back");
         backButton.setContentDescription("Back");
         siteButton.setText(compact ? "🏠 Our Website" : "🏠  Our Website");
         apptButton.setText(compact ? "📅 Book an Appointment" : "📅  Book an Appointment");
-        for (Button b : new Button[]{backButton, siteButton, apptButton}) {
+        nhsButton.setText(compact ? "📱 NHS App" : "📱  NHS App");
+        for (Button b : new Button[]{backButton, siteButton, apptButton, nhsButton}) {
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, b == backButton && compact ? 26 : sp);
             b.setMinHeight(h);
             b.setMaxLines(2);
@@ -228,13 +250,15 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
         LinearLayout.LayoutParams lpBack = new LinearLayout.LayoutParams(dp(compact ? 72 : 160), h);
         LinearLayout.LayoutParams lpSite = new LinearLayout.LayoutParams(0, h, 1f);
         LinearLayout.LayoutParams lpAppt = new LinearLayout.LayoutParams(0, h, 1.25f);
+        LinearLayout.LayoutParams lpNhs = new LinearLayout.LayoutParams(0, h, 0.85f);
         LinearLayout.LayoutParams lpStaff = new LinearLayout.LayoutParams(dp(compact ? 60 : 96), h);
-        for (LinearLayout.LayoutParams lp : new LinearLayout.LayoutParams[]{lpBack, lpSite, lpAppt}) {
+        for (LinearLayout.LayoutParams lp : new LinearLayout.LayoutParams[]{lpBack, lpSite, lpAppt, lpNhs}) {
             lp.setMargins(m, 0, m, 0);
         }
         backButton.setLayoutParams(lpBack);
         siteButton.setLayoutParams(lpSite);
         apptButton.setLayoutParams(lpAppt);
+        nhsButton.setLayoutParams(lpNhs);
         staffLabel.setLayoutParams(lpStaff);
     }
 
@@ -293,14 +317,22 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
         staff.setGravity(Gravity.CENTER);
         staff.setOnTouchListener(new StaffHold());
 
+        Button nhs = bigButton("📱  NHS App", NHS_DARK_BLUE);
+        nhs.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openNhsApp(); }
+        });
+
         backButton = back;
         siteButton = site;
         apptButton = appt;
+        nhsButton = nhs;
         staffLabel = staff;
         bar.addView(back);
         bar.addView(site);
         bar.addView(appt);
+        bar.addView(nhs);
         bar.addView(staff);
+        refreshNhsButton();
         sizeTopBar(getResources().getConfiguration().screenWidthDp);
         root.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -654,7 +686,9 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
     private final Runnable idleTick = new Runnable() {
         @Override public void run() {
             long idle = SystemClock.elapsedRealtime() - lastInteraction;
-            if (dirty) {
+            if (nhsAppOpen) {
+                nhsAppTick(idle);
+            } else if (dirty) {
                 if (idle >= Config.IDLE_RESET_MS) {
                     resetTo(Config.WEBSITE_URL);
                     showMessage(Config.MSG_IDLE_RESET);
@@ -666,10 +700,140 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                 }
             }
             updateProblemBanner();
+            autoRelockTick();
             maybeNightlyUpdate();
             ui.postDelayed(this, 1000);
         }
     };
+
+    // ------------------------------------------------------------------ NHS App
+
+    private boolean nhsAppInstalled() {
+        return getPackageManager().getLaunchIntentForPackage(Config.NHS_APP_PACKAGE) != null;
+    }
+
+    private void refreshNhsButton() {
+        if (nhsButton == null) return;
+        int want = Config.SHOW_NHS_APP_BUTTON && nhsAppInstalled() ? View.VISIBLE : View.GONE;
+        if (nhsButton.getVisibility() != want) {
+            nhsButton.setVisibility(want);
+            sizeTopBar(getResources().getConfiguration().screenWidthDp);
+        }
+    }
+
+    private void openNhsApp() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(Config.NHS_APP_PACKAGE);
+        if (launch == null) {
+            showMessage("The NHS App isn't installed on this tablet.");
+            refreshNhsButton();
+            return;
+        }
+        nhsAppOpen = true;
+        nhsLaunchedAt = SystemClock.elapsedRealtime();
+        lastInteraction = nhsLaunchedAt;
+        idleWarning.setVisibility(View.GONE);
+        nhsOverlay.show(new NhsAppOverlay.Listener() {
+            @Override public void onBackTapped() { returnFromNhsApp(false); }
+            @Override public void onScreenTouched() {
+                lastInteraction = SystemClock.elapsedRealtime();
+                nhsOverlay.setCountdown(null);
+            }
+        });
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(launch);
+        } catch (RuntimeException e) {
+            nhsAppOpen = false;
+            nhsOverlay.hide();
+            showMessage("The NHS App couldn't be opened.");
+        }
+    }
+
+    /** While the NHS App is open: return to the kiosk after 5 minutes untouched. */
+    private void nhsAppTick(long idle) {
+        long now = SystemClock.elapsedRealtime();
+        if (nhsOverlay.isShowing()) {
+            if (idle >= Config.IDLE_RESET_MS) {
+                returnFromNhsApp(true);
+            } else if (idle >= Config.IDLE_RESET_MS - Config.IDLE_WARNING_MS) {
+                long secs = (Config.IDLE_RESET_MS - idle + 999) / 1000;
+                nhsOverlay.setCountdown("Closing in " + secs + "s. Touch the screen to stay.");
+            }
+        } else if (now - nhsLaunchedAt >= Config.NHS_APP_MAX_MS_WITHOUT_OVERLAY) {
+            returnFromNhsApp(true);
+        }
+    }
+
+    private void returnFromNhsApp(boolean idle) {
+        if (!nhsAppOpen) return;
+        nhsAppOpen = false;
+        nhsOverlay.hide();
+        if (!resumed) {
+            startActivity(new Intent(this, KioskActivity.class).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        }
+        if (idle) {
+            resetTo(Config.WEBSITE_URL);
+            showMessage(Config.MSG_IDLE_RESET);
+        } else {
+            lastInteraction = SystemClock.elapsedRealtime();
+        }
+        // Once the NHS App is in the background, close it (this signs it out).
+        ui.postDelayed(new Runnable() {
+            @Override public void run() { endNhsAppSession(Config.NHS_APP_WIPE_DATA_ON_RETURN); }
+        }, 1500);
+    }
+
+    private void endNhsAppSession(boolean wipe) {
+        if (nhsAppOpen) return;
+        if (Config.NHS_APP_CLOSE_ON_RETURN || wipe) {
+            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            am.killBackgroundProcesses(Config.NHS_APP_PACKAGE);
+        }
+        if (wipe) wipeNhsAppData(false);
+    }
+
+    private void wipeNhsAppData(final boolean announce) {
+        if (Build.VERSION.SDK_INT < 28 || !isDeviceOwner()) {
+            if (announce) showMessage("Only possible when the app is device owner.");
+            return;
+        }
+        try {
+            dpm.clearApplicationUserData(admin, Config.NHS_APP_PACKAGE, getMainExecutor(),
+                    new DevicePolicyManager.OnClearApplicationUserDataListener() {
+                        @Override public void onApplicationUserDataCleared(String pkg, boolean ok) {
+                            if (announce) showMessage(ok ? "The NHS App has been signed out and wiped."
+                                    : "The NHS App couldn't be wiped.");
+                        }
+                    });
+        } catch (RuntimeException e) {
+            if (announce) showMessage("The NHS App couldn't be wiped: " + e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ auto relock
+
+    /** Puts the kiosk lock back on by itself AUTO_RELOCK_MS after staff unlocked it. */
+    private void autoRelockTick() {
+        if (!kioskSuspended || !isDeviceOwner()) return;
+        long left = Config.AUTO_RELOCK_MS - (SystemClock.elapsedRealtime() - suspendedAt);
+        if (left <= 60_000 && left > 0 && !relockWarned) {
+            relockWarned = true;
+            android.widget.Toast.makeText(getApplicationContext(),
+                    "The kiosk lock turns back on in 1 minute.", android.widget.Toast.LENGTH_LONG).show();
+        }
+        if (left > 0) return;
+        kioskSuspended = false;
+        relockWarned = false;
+        if (resumed) {
+            resumeKiosk();
+        } else {
+            // Bring the kiosk back over Settings or whatever staff had open; onResume locks it.
+            startActivity(new Intent(this, KioskActivity.class).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        }
+        showMessage("The kiosk lock has turned back on.");
+    }
 
     // ------------------------------------------------------------------ updates
 
@@ -894,6 +1058,8 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
 
     private void suspendKiosk() {
         kioskSuspended = true;
+        suspendedAt = SystemClock.elapsedRealtime();
+        relockWarned = false;
         if (isDeviceOwner()) {
             try { dpm.setStatusBarDisabled(admin, false); } catch (RuntimeException ignored) {}
         }
@@ -1001,21 +1167,44 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                         : android.text.format.DateFormat.format("dd MMM HH:mm", lastPortalSuccessAt)) + "\n"
                 + "Last sign-in page action: " + lastPortalReport + "\n"
                 + "Screen lock: " + lock + (isDeviceOwner() ? " (device owner)" : " (not device owner)") + "\n"
+                + "NHS App: " + (nhsAppInstalled() ? "installed" : "not installed")
+                + "; 'Back' button over it: " + (NhsAppOverlay.allowed(this) ? "allowed" : "NOT allowed yet") + "\n"
+                + (kioskSuspended && isDeviceOwner() ? "Kiosk lock turns back on in "
+                        + Math.max(0, (Config.AUTO_RELOCK_MS - (SystemClock.elapsedRealtime() - suspendedAt)) / 60000 + 1)
+                        + " min\n" : "")
                 + "App version: " + Updater.installedVersionName(this) + ". Last update check: "
                 + prefs.getString("last_update_result", "none yet");
     }
 
     private void showStaffMenu() {
-        final String[] items = {
-                kioskSuspended ? "Turn kiosk lock back on" : "Unlock tablet (leave kiosk)",
-                "Open Wi-Fi settings",
-                "Show Wi-Fi sign-in page",
-                "Retry automatic Wi-Fi sign-in now",
-                "Clear everything now",
-                "Check for updates",
-                "Change staff PIN",
-                "Remove device owner (before uninstalling)",
-        };
+        final String UNLOCK = "Unlock tablet (locks again after "
+                + (Config.AUTO_RELOCK_MS / 60000) + " minutes)";
+        final String RELOCK = "Turn kiosk lock back on";
+        final String WIFI = "Open Wi-Fi settings";
+        final String PORTAL = "Show Wi-Fi sign-in page";
+        final String RETRY = "Retry automatic Wi-Fi sign-in now";
+        final String CLEAR = "Clear everything now";
+        final String UPDATE = "Check for updates";
+        final String NHS_INSTALL = "NHS App: install from the Play Store";
+        final String NHS_ALLOW = "NHS App: allow the 'Back to Orchard Surgery' button (one-time)";
+        final String NHS_WIPE = "NHS App: sign out and wipe its data";
+        final String PIN = "Change staff PIN";
+        final String REMOVE = "Remove device owner (before uninstalling)";
+        final java.util.List<String> list = new java.util.ArrayList<String>();
+        list.add(kioskSuspended ? RELOCK : UNLOCK);
+        list.add(WIFI);
+        list.add(PORTAL);
+        list.add(RETRY);
+        list.add(CLEAR);
+        list.add(UPDATE);
+        if (Config.SHOW_NHS_APP_BUTTON) {
+            if (!nhsAppInstalled()) list.add(NHS_INSTALL);
+            if (!NhsAppOverlay.allowed(this)) list.add(NHS_ALLOW);
+            if (nhsAppInstalled()) list.add(NHS_WIPE);
+        }
+        list.add(PIN);
+        list.add(REMOVE);
+        final String[] items = list.toArray(new String[0]);
         TextView header = text("Staff menu", 24, NHS_TEXT, true);
         header.setGravity(Gravity.START);
         header.setPadding(dp(24), dp(20), dp(24), dp(4));
@@ -1030,32 +1219,51 @@ public class KioskActivity extends Activity implements PortalWatcher.Listener {
                 .setCustomTitle(titleBox)
                 .setItems(items, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
-                        switch (which) {
-                            case 0:
-                                if (kioskSuspended) resumeKiosk();
-                                else {
-                                    suspendKiosk();
-                                    showMessage("Kiosk lock off. Use the staff menu or restart the app to turn it back on.");
-                                }
-                                break;
-                            case 1:
-                                suspendKiosk();
-                                startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
+                        String choice = items[which];
+                        if (choice.equals(UNLOCK)) {
+                            suspendKiosk();
+                            showMessage("Kiosk lock off. It turns back on by itself after "
+                                    + (Config.AUTO_RELOCK_MS / 60000) + " minutes.");
+                        } else if (choice.equals(RELOCK)) {
+                            resumeKiosk();
+                        } else if (choice.equals(WIFI)) {
+                            suspendKiosk();
+                            startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        } else if (choice.equals(PORTAL)) {
+                            showPortalForStaff();
+                        } else if (choice.equals(RETRY)) {
+                            stopPortalSignIn(false);
+                            nextPortalAttemptAt = 0;
+                            portalFailures = 0;
+                            if (netState == PortalWatcher.State.PORTAL) maybeStartPortalSignIn(lastPortalUrl);
+                            watcher.checkNow();
+                            showMessage("Checking the Wi-Fi…");
+                        } else if (choice.equals(CLEAR)) {
+                            resetTo(Config.WEBSITE_URL);
+                        } else if (choice.equals(UPDATE)) {
+                            checkForUpdatesNow();
+                        } else if (choice.equals(NHS_INSTALL)) {
+                            suspendKiosk();
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW,
+                                        Uri.parse("market://details?id=" + Config.NHS_APP_PACKAGE))
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                                break;
-                            case 2: showPortalForStaff(); break;
-                            case 3:
-                                stopPortalSignIn(false);
-                                nextPortalAttemptAt = 0;
-                                portalFailures = 0;
-                                if (netState == PortalWatcher.State.PORTAL) maybeStartPortalSignIn(lastPortalUrl);
-                                watcher.checkNow();
-                                showMessage("Checking the Wi-Fi…");
-                                break;
-                            case 4: resetTo(Config.WEBSITE_URL); break;
-                            case 5: checkForUpdatesNow(); break;
-                            case 6: changePin(); break;
-                            case 7: confirmRemoveOwner(); break;
+                            } catch (RuntimeException e) {
+                                showMessage("The Play Store isn't available. Add a Google account first.");
+                            }
+                        } else if (choice.equals(NHS_ALLOW)) {
+                            suspendKiosk();
+                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:" + getPackageName()))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                            showMessage("Switch on 'Allow permission', then press Home.");
+                        } else if (choice.equals(NHS_WIPE)) {
+                            wipeNhsAppData(true);
+                        } else if (choice.equals(PIN)) {
+                            changePin();
+                        } else if (choice.equals(REMOVE)) {
+                            confirmRemoveOwner();
                         }
                     }
                 })
